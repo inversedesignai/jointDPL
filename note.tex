@@ -1,0 +1,117 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\newcommand{\bc}{\bm{c}}
+\newcommand{\bx}{\bm{x}}
+\newcommand{\bs}{\bm{s}}
+\newcommand{\by}{\bm{y}}
+\newcommand{\bb}{\bm{b}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Joint Dynamic Programming with Latent Learning (joint-DPL)\\[4pt]
+       \large A framework note}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The companion paper \emph{Adaptive Sensing beyond Non-Adaptive Information Limits} develops \emph{joint dynamic programming} (joint-DP), a co-design framework that jointly optimizes a physical geometry \(\bc\) and a Bellman-optimal adaptive measurement policy \(\pi\) under a fully-specified likelihood \(p(\by \mid \bx, \bs, \bc)\). This note generalizes that framework one level outward, lifting the fixed-model assumption: the model itself is uncertain and must be discovered jointly with the state, the policy, and the hardware. We call the augmented framework \emph{joint dynamic programming with latent learning} (\textbf{joint-DPL}), or, equivalently, \emph{self-modeling joint-DP}. We sketch the framework, name the basic difficulty (parametric vs.\ structural system identification), survey the available formalisms (Bayesian model selection, nonparametric latents, residual-driven expansion, symbolic regression, neural latent learning, finite-mode noise truncation), and list eight specific open problems.  This is a working document, not a finished paper.
+\end{abstract}
+
+\section{From joint-DP to joint-DPL}
+
+Joint-DP solves a two-level optimization:
+\begin{itemize}[nosep]
+\item \textbf{Outer.} Optimize the physical geometry \(\bc\) (e.g., a \(10^5\)-pixel permittivity distribution).
+\item \textbf{Inner.} Solve a Bellman recursion for the optimal adaptive measurement policy \(\pi\) on a belief over the unknown state \(\bx\), under a fully-specified likelihood \(p(\by \mid \bx, \bs, \bc)\).
+\end{itemize}
+
+Joint-DP assumes the model \(p(\by \mid \bx, \bs, \bc)\) is known up to the hardware parameter \(\bc\). Its key claim is that hardware and policy must be co-designed, not designed serially, and that this co-design is made tractable by sharp-max differentiable dynamic programming with the envelope theorem as the exactness certificate.
+
+\textbf{joint-DPL} generalizes this one level outward.  Let \(M\) denote a model index (in a parametric, nonparametric, or model-class-enumerated sense).  The augmented optimization is three-level:
+\begin{itemize}[nosep]
+\item \textbf{Outermost.} Model \(M\) from a class \(\mathcal{M}\), discovered or selected from data.
+\item \textbf{Outer.} Hardware \(\bc\) given \(M\).
+\item \textbf{Inner.} Policy \(\pi\) over a belief on \((\bx, \text{latents-of-}M)\) given \((\bc, M)\).
+\end{itemize}
+
+The new degree of freedom is the structure of the latent / model itself, not just its parameters.  The novelty over Bayesian model selection or active dual control is that the hardware \(\bc\) is also a design variable, jointly with the policy and the model.
+
+\section{The basic difficulty}
+
+\textbf{Parametric SID} asks: given that the model has form \(p(\by \mid \bx, \theta, \bs, \bc)\) for known functional form and unknown \(\theta\), estimate \(\theta\).  The joint-DP framework absorbs this cleanly via belief augmentation \((\bx, \theta)\); the Bellman recursion still applies, the envelope-theorem outer gradient is unchanged, and the rung 1--4 hierarchy of the companion paper extends directly.
+
+\textbf{Structural SID} asks: I do not even know the form of \(p(\by \mid \bx, ?, \bs, \bc)\).  Maybe there is an extra latent variable I am missing.  Maybe the noise has a memory I am not modeling.  The latent is unknown not only in value but in existence.
+
+This is the difference between estimation (filling in known blanks) and model discovery (finding new blanks to fill).  A core obstruction is the no-free-lunch / Solomonoff / Knightian-uncertainty principle: you cannot bound how much your model is wrong without bounding the class of possible truths.  Genuine ``model discovery from nothing'' is not a well-posed Bayesian problem.
+
+The realistic engineering goal is more modest: \emph{detect that the current model is wrong, then expand it from a structured catalog}.  The frameworks below all formalize some version of this.
+
+\section{Available formalisms}
+
+In increasing flexibility (and increasing distance from the joint-DP rigor of the companion paper):
+
+\paragraph{1.\ Bayesian model selection over a finite candidate class.}  Maintain \(\{M_1, \ldots, M_R\}\) differing in their latent structure; the belief becomes \(b(\bx, \theta_M, M)\) and Bayesian update propagates posterior probability across models. Reward can include model-discrimination terms.  \emph{Joint-DPL fit:} clean; the Bellman recursion factors over models.  \emph{Cost:} you can only discover latents you have enumerated.
+
+\paragraph{2.\ Bayesian nonparametric latents.}  Indian Buffet Process, infinite HMM (HDP-HMM), Gaussian Process Latent Variable Model, Dirichlet Process mixtures.  \emph{Joint-DPL fit:} difficult; closed-form filtering is replaced by MCMC or VB; Markov chain over beliefs becomes intractable.
+
+\paragraph{3.\ Residual-driven model expansion (Box--Jenkins).}  Fit current model; compute residuals; run misspecification tests; if diagnostics fail, expand the latent structure from a catalog and re-fit.  \emph{Joint-DPL fit:} loose; the discovery step is offline.
+
+\paragraph{4.\ Symbolic regression and equation discovery (SINDy and friends).}  Sparse regression over a dictionary of candidate functional forms; active SINDy chooses actions to discriminate sparse models.  \emph{Joint-DPL fit:} active SINDy is the closest existing instance.
+
+\paragraph{5.\ Causal / structural discovery.}  Granger causality, transfer entropy, PC algorithm.  Used to flag missing latents from data.  \emph{Joint-DPL fit:} external; informs when to expand the model.
+
+\paragraph{6.\ Neural representation learning.}  VAEs with sequential dynamics, neural ODEs, world models, transformer-based dynamics.  \emph{Joint-DPL fit:} forces the framework into the NN branch; loses the closed-form Bayesian filter and the prescribed-policy rigor.
+
+\paragraph{7.\ Finite-mode OU approximation for long-correlation noise.}  Truncate \(1/f\) noise as \(n(t) \approx \sum_i \sigma_i \cdot \mathrm{OU}(\tau_i)(t)\) with \(\tau_i\) log-spaced over six decades, \(N_\text{modes} = 5\)--\(10\); augment the belief with mode amplitudes.  \emph{Joint-DPL fit:} clean; the augmented belief is finite-dim and Markov.  Filter-function formalism in qubit metrology is operationally a finite-OU truncation.
+
+\section{Practical layered approach}
+
+For an engineering joint-DPL system that is robust against unknown latents:
+\begin{enumerate}[nosep, leftmargin=2em]
+\item Start with the smallest plausible model.  Run joint-DP under it.
+\item Wrap with continual diagnostics on residuals (autocorrelation, normality, predictive log-likelihood drop).
+\item Maintain a small catalog of known model expansions.  Switch to the next-larger model when diagnostics fail.
+\item Reserve nonparametric / NN methods (\textsection 3.2, 3.6) for the case where the catalog is exhausted but data still fail diagnostics.
+\end{enumerate}
+
+\section{Specific open problems}
+
+\begin{enumerate}[nosep, leftmargin=2em]
+\item \textbf{Active model discrimination with hardware co-design.}  Choose \(\bc\) so that candidate models produce maximally distinguishable observations under any reasonable policy.  OED for structural identification embedded in inverse design.
+\item \textbf{Closed-form Bellman recursion under nonparametric latents.}  Identify special structural conditions (conjugate priors, exchangeable likelihood) under which the inner DP collapses to a finite recursion even in the nonparametric case.  PBVI analog for latent-discovery POMDPs.
+\item \textbf{Information-bottleneck criteria for model expansion.}  Use minimum-description-length to decide when to expand the latent dimension.  Regularizer on the augmented Bellman objective penalizing latent-dim.
+\item \textbf{Robust joint-DPL under model-class uncertainty.}  Replace \(\Phi\) with \(\min_{M \in \mathcal{M}} \Phi_M\), worst-case reward over the model class.  Bellman recursion + envelope theorem extend at the cost of a saddle-point inner solve.
+\item \textbf{Trilevel envelope theorem.}  Extend the sharp-max differentiable-DP machinery to the three-level \((M, \bc, \pi)\) hierarchy.  Discrete vs.\ continuous \(M\) require different gradient structures.
+\item \textbf{Diagnostic-triggered model switching.}  Principled criterion for when to expand \(M\) from a catalog: post-hoc Bayes factors, sequential hypothesis testing on residuals, or a Bayesian-decision-theoretic criterion weighing expansion cost against expected information gain.
+\item \textbf{Joint-DPL with active calibration.}  Augment the action space with calibration / reference actions that re-anchor latent states.  The outer geometry is co-designed with a policy that decides when to calibrate vs.\ when to sense.
+\item \textbf{Long-memory dynamics in the hidden state.}  For dynamic \(\bx\) with long-correlation memory, develop the analog of finite-OU truncation compatible with the joint-DPL belief representation.  Generalizes the rung 4 EKF surrogate to non-Markov dynamics.
+\end{enumerate}
+
+\section{Naming}
+
+Three substantive names, in decreasing claim on the existing terminology:
+
+\paragraph{joint-DPL (Joint Dynamic Programming with Latent learning).}  Tightest extension of the existing \emph{joint-DP}.  The L denotes both the latent variables being inferred and the learning of their structure.  \textbf{Default name.}
+
+\paragraph{self-modeling joint-DP.}  The system has a model of its own model.  Evocative; captures the philosophical content (the framework is ``aware that it might be wrong about its model'' and chooses actions to discover that).  \textbf{Alternative philosophical name.}
+
+\paragraph{structural joint-DP.}  Emphasizes that what is being co-designed is now the model structure alongside hardware and policy.  Connects to structural identification in econometrics / SID.  \textbf{Academic / SID-literature-facing name.}
+
+\section{Working definition}
+
+\begin{quote}
+\textbf{Joint dynamic programming with latent learning (joint-DPL):} simultaneous co-design of the physical geometry \(\bc\), the Bellman-optimal adaptive policy \(\pi\), and the latent-variable structure (and corresponding parameters) of the underlying model, with a belief jointly over \((\bx,\, \text{latent variables of the current model},\, \text{model-class index})\) and a Bellman recursion that selects actions to inform all three.  Equivalently, \textbf{self-modeling joint-DP}: joint-DP under a model class rather than a fixed model, with the system maintaining and updating a belief over its own model alongside its belief over the unknown state.  The hardware co-design is now model-class-aware: the geometry is selected for model identifiability and target estimability simultaneously.
+\end{quote}
+
+\end{document}
